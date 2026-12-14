@@ -1,0 +1,36 @@
+name: iOS validation
+on:
+  push:
+    branches: [phase2/native-prototype]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-intel-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    if: github.event.repository.private == false && (github.event_name != 'pull_request' || github.head_ref != 'phase2/native-prototype')
+    runs-on: macos-26-intel
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check Xcode and run Swift tests with CryptoKit
+        run: |
+          xcodebuild -version
+          swift test
+      - name: Build unsigned simulator app
+        run: |
+          xcodebuild -quiet -project Giorno.xcodeproj -scheme Giorno \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Check capabilities and capture synthetic screens
+        run: bash Validation/simulator.sh
