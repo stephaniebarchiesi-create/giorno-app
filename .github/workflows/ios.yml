@@ -9,12 +9,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-${{ github.event_name }}-${{ github.ref }}
+  group: ios-26-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   simulator:
     if: github.event.repository.private == false && (github.event_name != 'pull_request' || github.head_ref != 'phase2/native-prototype')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 22
     defaults:
       run:

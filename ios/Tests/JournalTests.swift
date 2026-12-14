@@ -95,7 +95,38 @@ final class JournalTests: XCTestCase {
     XCTAssertEqual(newer.entries.first?.energy, 3)
     XCTAssertThrowsError(try Journal.decode(log.encoded().dropLast()))
   }
+  func testRejectsDuplicateAndUnknownJournalVersions() throws {
+    let row = String(decoding: try JSONEncoder().encode(day(0, energy: 4)), as: UTF8.self)
+    let duplicate = #"{"version":1,"entries":[\#(row),\#(row)]}"#
+    let unknown = #"{"version":2,"entries":[]}"#
+    for payload in [duplicate, unknown] {
+      XCTAssertThrowsError(try Journal.decode(Data(payload.utf8)))
+    }
+  }
+
   #if canImport(CryptoKit) || os(Linux) && CRYPTO_TEST
+    func testRestoreAddsOnlyMissingEntries() throws {
+      var old = Journal()
+      try old.save(day(-2, energy: 2))
+      var live = old
+      try live.save(day(0, energy: 4))
+      try old.save(day(-1, energy: 1))
+      let backup = try Backup.seal(old)
+      let restored = try live.merging(Backup.open(backup.bytes, code: backup.code))
+      XCTAssertEqual(restored.entries.map { $0.energy }, [4, 1, 2])
+      XCTAssertEqual(try restored.merging(old), restored)
+      XCTAssertEqual(live.entries.count, 2)
+    }
+
+    func testRejectsCorruptedArchiveMetadata() throws {
+      let archive = try Backup.seal(Journal())
+      var damaged = archive.bytes
+      damaged[0] ^= 1
+      XCTAssertThrowsError(try Backup.open(damaged, code: archive.code))
+      XCTAssertThrowsError(try Backup.open(archive.bytes, code: "invalid"))
+      XCTAssertThrowsError(try Backup.open(archive.bytes.prefix(10), code: archive.code))
+    }
+
     func testEncryptedRestore() throws {
       var log = Journal()
       try log.save(day(0, energy: 2))

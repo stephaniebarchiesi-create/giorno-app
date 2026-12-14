@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 1
 app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/Giorno.app"
 test -x "$app/Giorno"
 plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" App/Giorno.entitlements
