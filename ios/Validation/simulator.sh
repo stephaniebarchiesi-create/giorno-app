@@ -3,6 +3,9 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 1
 app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/Giorno.app"
 test -x "$app/Giorno"
+test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist")" = app.giorno.prototype
+test "$(/usr/libexec/PlistBuddy -c "Print :DTPlatformName" "$app/Info.plist")" = iphonesimulator
+if /usr/libexec/PlistBuddy -c "Print :NSHealthUpdateUsageDescription" "$app/Info.plist" >/dev/null 2>&1; then exit 1; fi
 plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" App/Giorno.entitlements
 test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' App/Giorno.entitlements)" = true
 plutil -extract NSHealthShareUsageDescription raw "$app/Info.plist"

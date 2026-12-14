@@ -2,7 +2,7 @@
 
 ## What runs for free
 
-The repository was public at validation time. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) makes standard GitHub-hosted runners free for public repositories. The workflow uses the standard macos-26 label and skips private repositories. It requests read-only contents access, never signs, and uses no paid larger runners, caches, uploaded artifacts or deployment steps. Keep the repository public only if appropriate for the project. A change to private visibility should stop builds until the cost decision is revisited.
+The repository was public at validation time. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) makes standard GitHub-hosted runners free for public repositories. The workflow uses the standard macos-26-intel label and skips private repositories. It requests read-only contents access, never signs, and uses no paid larger runners, caches, uploaded artifacts or deployment steps. Keep the repository public only if appropriate for the project. A change to private visibility should stop builds until the cost decision is revisited.
 
 Pushes touching the iOS files on the prototype branch and pull requests from other branches run the checks. The draft PR from this same branch uses its push check to avoid a duplicate build. Manually dispatching a workflow generally requires it to be on the default branch.
 
