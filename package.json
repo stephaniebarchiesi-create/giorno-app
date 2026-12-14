@@ -5,7 +5,8 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "engines": {
     "node": "20.x"
@@ -22,5 +23,9 @@
     "openid-client": "^6.8.2",
     "passport": "^0.7.0",
     "pg": "^8.13.3"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "supertest": "^7.3.2"
   }
 }
