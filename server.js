@@ -1,3 +1,4 @@
+import {registerImports} from './imports.js';
 import express from 'express';
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
@@ -8,6 +9,10 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { readFileSync } from 'fs';
 import crypto from 'crypto';
+
+const secret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+if (process.env.NODE_ENV === 'production' && (process.env.SESSION_SECRET?.trim().length || 0) < 32)
+  throw new Error('Set SESSION_SECRET to at least 32 random characters');
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const { Pool } = pg;
@@ -24,11 +29,15 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl:
     process.env.NODE_ENV === 'production'
-      ? { rejectUnauthorized: false }
+      ? { rejectUnauthorized: true, ca: process.env.DATABASE_CA_CERT || undefined }
       : false
 });
 
+pool.on('error', () => console.error('Database connection failed'));
+
 function isAuthenticated(req, res, next) {
+  const expected = req.get('X-Giorno-Account');
+  if (expected && expected !== req.user?.id) return res.sendStatus(403);
   if (req.isAuthenticated && req.isAuthenticated()) return next();
   return res.status(401).json({ message: 'Unauthorized' });
 }
@@ -58,7 +67,7 @@ function getGoogleCallbackUrl() {
 }
 
 function sanitizeReturnTo(value) {
-  if (typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')) {
+  if (typeof value === 'string' && /^\/(?!\/)[a-zA-Z0-9_/?=&.-]*$/.test(value)) {
     return value;
   }
   return '/';
@@ -79,12 +88,6 @@ function buildUserPayload(row, extras = {}) {
   };
 }
 
-function hasValidMaintenanceKey(req) {
-  const expected = process.env.MAINTENANCE_KEY;
-  const provided = req.query.key || req.headers['x-maintenance-key'];
-  return Boolean(expected && provided && provided === expected);
-}
-
 function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -98,6 +101,7 @@ function hashPassword(password) {
 function verifyPassword(password, storedHash) {
   if (!storedHash || !storedHash.includes(':')) return false;
   const [salt, expectedHash] = storedHash.split(':');
+  if (!/^[a-f0-9]{128}$/.test(expectedHash)) return false;
   const actualHash = crypto.scryptSync(password, salt, 64).toString('hex');
   return crypto.timingSafeEqual(Buffer.from(actualHash, 'hex'), Buffer.from(expectedHash, 'hex'));
 }
@@ -105,13 +109,13 @@ function verifyPassword(password, storedHash) {
 function logUserIn(req, res, user, successResponder) {
   req.logIn(user, (err) => {
     if (err) {
-      console.error('Session login error:', err);
+      console.error('Session login error:');
       return res.status(500).json({ message: 'Could not open your session' });
     }
 
     return req.session.save((saveErr) => {
       if (saveErr) {
-        console.error('Session save error:', saveErr);
+        console.error('Session save error:');
         return res.status(500).json({ message: 'Could not save your session' });
       }
 
@@ -142,6 +146,7 @@ async function getUserDataColumns() {
 
 async function getUserDataOrderClause() {
   const columns = await getUserDataColumns();
+  if (columns.has('created_at') && columns.has('id')) return 'created_at DESC, id DESC';
   if (columns.has('created_at')) return 'created_at DESC';
   if (columns.has('id')) return 'id DESC';
   return 'key ASC';
@@ -245,45 +250,6 @@ function renderAuthBridge({ title, body, redirectTo, actionLabel = 'Continue', t
   </html>`;
 }
 
-function toNumberOrNull(value, decimals = null) {
-  if (value === null || value === undefined || value === '') return null;
-
-  let num = null;
-
-  if (typeof value === 'number') {
-    num = Number.isFinite(value) ? value : null;
-  } else if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    const parsed = Number(trimmed);
-    num = Number.isFinite(parsed) ? parsed : null;
-  }
-
-  if (num === null) return null;
-
-  if (decimals !== null) {
-    return Number(num.toFixed(decimals));
-  }
-
-  return num;
-}
-
-async function getLatestUserDataValue(userId, key) {
-  const orderClause = await getUserDataOrderClause();
-  const result = await pool.query(
-    `
-    SELECT value
-    FROM user_data
-    WHERE user_id = $1 AND key = $2
-    ORDER BY ${orderClause}
-    LIMIT 1
-    `,
-    [userId, key]
-  );
-
-  return result.rows[0]?.value ?? null;
-}
-
 async function saveUserDataValue(userId, key, value) {
   await pool.query(
     `
@@ -307,29 +273,6 @@ async function getLatestUserDataSnapshot(userId) {
   );
 
   return Object.fromEntries(result.rows.map((row) => [row.key, row.value]));
-}
-
-async function resolveShortcutUser({ token, userId }) {
-  if (token) {
-    const orderClause = await getUserDataOrderClause();
-    const result = await pool.query(
-      `
-      SELECT user_id
-      FROM user_data
-      WHERE key = 'shortcut_token' AND value = to_jsonb($1::text)
-      ORDER BY ${orderClause}
-      LIMIT 1
-      `,
-      [token]
-    );
-    return result.rows[0]?.user_id ?? null;
-  }
-
-  if (userId && typeof userId === 'string') {
-    return userId;
-  }
-
-  return null;
 }
 
 async function initDb() {
@@ -380,7 +323,7 @@ async function initDb() {
       WHERE created_at IS NULL;
     `);
   } catch (err) {
-    console.warn('Skipping user_data created_at backfill:', err.message);
+    console.warn('Skipping user_data created_at backfill:');
   }
 
   userDataColumnsPromise = null;
@@ -440,7 +383,7 @@ async function initDb() {
   await pool.query(`
     SELECT setval(
       'shortcut_readings_id_seq',
-      COALESCE((SELECT MAX(id) FROM shortcut_readings), 1),
+      GREATEST((SELECT MAX(id) FROM shortcut_readings), (SELECT last_value FROM shortcut_readings_id_seq)),
       true
     );
   `);
@@ -451,7 +394,8 @@ async function initDb() {
       IF EXISTS (
         SELECT 1
         FROM pg_constraint
-        WHERE conname = 'shortcut_readings_pkey'
+        WHERE conname = 'shortcut_readings_pkey' AND conrelid='shortcut_readings'::regclass
+          AND pg_get_constraintdef(oid) <> 'PRIMARY KEY (id)'
       ) THEN
         ALTER TABLE shortcut_readings DROP CONSTRAINT shortcut_readings_pkey;
       END IF;
@@ -470,7 +414,7 @@ async function initDb() {
       IF NOT EXISTS (
         SELECT 1
         FROM pg_constraint
-        WHERE conname = 'shortcut_readings_id_pkey'
+        WHERE contype='p' AND conrelid='shortcut_readings'::regclass
       ) THEN
         ALTER TABLE shortcut_readings ADD PRIMARY KEY (id);
       END IF;
@@ -483,10 +427,36 @@ async function initDb() {
     ON shortcut_readings(user_id, date);
   `);
 
+  await pool.query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS import_hash TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_import_hash ON users(import_hash);
+    ALTER TABLE shortcut_readings ADD COLUMN IF NOT EXISTS original_timestamp TEXT,
+      ADD COLUMN IF NOT EXISTS time_zone TEXT, ADD COLUMN IF NOT EXISTS import_key TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS reading_identity ON shortcut_readings(user_id,import_key);
+    DELETE FROM user_data WHERE key IN ('shortcut_token','giorno_shortcut_token');
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname='giorno_data_owner') THEN
+        ALTER TABLE user_data ADD CONSTRAINT giorno_data_owner FOREIGN KEY(user_id)
+          REFERENCES users(id) ON DELETE CASCADE NOT VALID;
+      END IF;
+      IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname='giorno_reading_owner') THEN
+        ALTER TABLE shortcut_readings ADD CONSTRAINT giorno_reading_owner FOREIGN KEY(user_id)
+          REFERENCES users(id) ON DELETE CASCADE NOT VALID;
+      END IF;
+    END $$;
+  `);
   console.log('Database ready');
 }
 
 app.set('trust proxy', 1);
+app.use((req,res,next) => {
+  res.set('Cache-Control','no-store');
+  if (!['GET','HEAD'].includes(req.method) && ['cross-site','same-site'].includes(req.get('Sec-Fetch-Site')))
+    return res.sendStatus(403);
+  next();
+});
+app.use('/shortcut', express.json({limit:'16kb'}));
 app.use(express.json({ limit: '10mb' }));
 
 app.use(
@@ -494,9 +464,10 @@ app.use(
     store: new PgSession({
       pool,
       tableName: 'sessions',
+      errorLog: () => console.error('Session store failure'),
       createTableIfMissing: true
     }),
-    secret: process.env.SESSION_SECRET || 'giorno-dev-secret',
+    secret,
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -511,15 +482,18 @@ app.use(
 app.use(passport.initialize());
 app.use(passport.session());
 
-passport.serializeUser((user, cb) => cb(null, user));
-passport.deserializeUser((user, cb) => cb(null, user));
+passport.serializeUser((user, cb) => cb(null, {id:user.id}));
+passport.deserializeUser((user, cb) => {
+  pool.query('SELECT id,email,first_name,last_name,is_paid,is_owner FROM users WHERE id=$1',[user.id])
+    .then(({rows}) => cb(null, rows.length ? buildUserPayload(rows[0]) : false), cb);
+});
 
 app.get('/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
     return res.json({ ok: true });
   } catch (err) {
-    console.error('Healthcheck failed:', err);
+    console.error('Healthcheck failed:');
     return res.status(500).json({ ok: false, message: 'Database unavailable' });
   }
 });
@@ -530,7 +504,7 @@ app.post('/api/signup', async (req, res) => {
     const password = String(req.body?.password || '');
     const firstName = String(req.body?.firstName || '').trim();
 
-    if (!email || !password) {
+    if (!email || !password || password.length > 4096) {
       return res.status(400).json({ message: 'Email and password are required' });
     }
     if (password.length < 8) {
@@ -577,7 +551,7 @@ app.post('/api/signup', async (req, res) => {
     const user = buildUserPayload(dbUser);
     return logUserIn(req, res, user, () => res.json({ ok: true, user }));
   } catch (err) {
-    console.error('Signup error:', err);
+    console.error('Signup error:');
     return res.status(500).json({ message: 'Could not create your account' });
   }
 });
@@ -587,7 +561,7 @@ app.post('/api/login/password', async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const password = String(req.body?.password || '');
 
-    if (!email || !password) {
+    if (!email || !password || password.length > 4096) {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
@@ -604,7 +578,7 @@ app.post('/api/login/password', async (req, res) => {
     const user = buildUserPayload(row);
     return logUserIn(req, res, user, () => res.json({ ok: true, user }));
   } catch (err) {
-    console.error('Password login error:', err);
+    console.error('Password login error:');
     return res.status(500).json({ message: 'Could not sign you in' });
   }
 });
@@ -642,14 +616,14 @@ app.get('/api/login', async (req, res) => {
 
     return req.session.save((saveErr) => {
       if (saveErr) {
-        console.error('Could not persist auth session before redirect:', saveErr);
+        console.error('Could not persist auth session before redirect:');
         return res.redirect('/?auth_error=signin_failed');
       }
 
       return res.redirect(authUrl.href);
     });
   } catch (err) {
-    console.error('Login route error:', err);
+    console.error('Login route error:');
     return res.redirect('/?auth_error=signin_failed');
   }
 });
@@ -681,7 +655,7 @@ app.get('/auth/google/callback', async (req, res) => {
     });
     const claims = tokens.claims();
 
-    if (!claims?.sub || !claims?.email) {
+    if (!claims?.sub || !claims?.email || claims.email_verified !== true) {
       throw new Error('Google did not return a usable account profile');
     }
 
@@ -719,7 +693,7 @@ app.get('/auth/google/callback', async (req, res) => {
 
     req.logIn(user, (err) => {
       if (err) {
-        console.error('Google login session error:', err);
+        console.error('Google login session error:');
         return res
           .status(500)
           .send(
@@ -735,7 +709,7 @@ app.get('/auth/google/callback', async (req, res) => {
 
       return req.session.save((saveErr) => {
         if (saveErr) {
-          console.error('Could not persist signed-in session after Google callback:', saveErr);
+          console.error('Could not persist signed-in session after Google callback:');
           return res
             .status(500)
             .send(
@@ -761,13 +735,13 @@ app.get('/auth/google/callback', async (req, res) => {
     });
   } catch (err) {
     delete req.session.authFlow;
-    console.error('Google callback error:', err);
+    console.error('Google callback error:');
     return res
       .status(500)
       .send(
         renderAuthBridge({
           title: 'Google sign-in did not finish correctly',
-          body: `Giorno received the callback, but something in the final step failed. ${err?.message ? `Details: ${String(err.message)}` : ''}`.trim(),
+          body: 'Sign-in failed. Please try again.',
           redirectTo: '/?auth_error=google_callback_failed',
           actionLabel: 'Back to Giorno',
           tone: 'error'
@@ -779,7 +753,7 @@ app.get('/auth/google/callback', async (req, res) => {
 app.get('/api/logout', (req, res) => {
   req.logout?.((err) => {
     if (err) {
-      console.error('Logout error:', err);
+      console.error('Logout error:');
       return res.status(500).json({ message: 'Logout failed' });
     }
 
@@ -792,86 +766,20 @@ app.get('/api/logout', (req, res) => {
   });
 });
 
-app.post('/api/shortcut-token', isAuthenticated, async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const existing = await getLatestUserDataValue(userId, 'shortcut_token');
-    if (typeof existing === 'string' && existing) {
-      return res.json({ ok: true, token: existing });
-    }
-
-    const token = 'giorno_' + crypto.randomBytes(16).toString('hex');
-    await saveUserDataValue(userId, 'shortcut_token', token);
-    return res.json({ ok: true, token });
-  } catch (err) {
-    console.error('Shortcut token error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
-  }
-});
-
-app.post('/shortcut', async (req, res) => {
-  console.log('SHORTCUT BODY:', JSON.stringify(req.body, null, 2));
-
-  try {
-    const token = req.query.token || req.body.token;
-    const providedUserId = req.body.user_id;
-    const { hrv, hr, sleep } = req.body;
-    const today = new Date().toISOString().split('T')[0];
-    const userId = await resolveShortcutUser({ token, userId: providedUserId });
-
-    if (!userId) {
-      return res.status(400).json({ message: 'Missing or invalid shortcut token/user_id' });
-    }
-
-    const hrvNum = toNumberOrNull(hrv, 1);
-    const hrNum = toNumberOrNull(hr, 1);
-    const sleepNum = toNumberOrNull(sleep, 1);
-
-    if (hrv !== undefined && hrvNum === null) {
-      return res.status(400).json({ message: 'Invalid hrv value' });
-    }
-    if (hr !== undefined && hrNum === null) {
-      return res.status(400).json({ message: 'Invalid hr value' });
-    }
-    if (sleep !== undefined && sleepNum === null) {
-      return res.status(400).json({ message: 'Invalid sleep value' });
-    }
-
-    await pool.query(
-      `
-      INSERT INTO shortcut_readings (user_id, date, entry_time, hrv, hr, sleep)
-      VALUES ($1, $2, NOW(), $3, $4, $5)
-      `,
-      [userId, today, hrvNum, hrNum, sleepNum]
-    );
-
-    return res.json({
-      ok: true,
-      saved: {
-        user_id: userId,
-        date: today,
-        hrv: hrvNum,
-        hr: hrNum,
-        sleep: sleepNum
-      }
-    });
-  } catch (err) {
-    console.error('Shortcut error full:', err);
-    return res.status(500).json({
-      message: 'Server error',
-      detail: err.message
-    });
-  }
-});
+registerImports(app, pool, isAuthenticated);
 
 app.get('/shortcut-data', isAuthenticated, async (req, res) => {
   try {
     const result = await pool.query(
       `
-      SELECT user_id, date, entry_time, hrv, hr, sleep
+      SELECT user_id, date::text AS date, max(entry_time) AS entry_time,
+        (array_agg(hr ORDER BY entry_time DESC NULLS LAST,id DESC) FILTER (WHERE hr IS NOT NULL))[1] AS hr,
+        (array_agg(hrv ORDER BY entry_time DESC NULLS LAST,id DESC) FILTER (WHERE hrv IS NOT NULL))[1] AS hrv,
+        (array_agg(sleep ORDER BY entry_time DESC NULLS LAST,id DESC) FILTER (WHERE sleep IS NOT NULL))[1] AS sleep
       FROM shortcut_readings
-      WHERE user_id = $1
-      ORDER BY date DESC, entry_time DESC
+      WHERE user_id=$1 AND date=(SELECT max(date) FROM shortcut_readings
+        WHERE user_id=$1 AND COALESCE(hr,hrv,sleep) IS NOT NULL)
+      GROUP BY user_id,date
       LIMIT 1
       `,
       [req.user.id]
@@ -879,8 +787,8 @@ app.get('/shortcut-data', isAuthenticated, async (req, res) => {
 
     return res.json(result.rows[0] || {});
   } catch (err) {
-    console.error('Shortcut data fetch error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('Shortcut data fetch error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
@@ -888,10 +796,10 @@ app.get('/shortcut-history', isAuthenticated, async (req, res) => {
   try {
     const result = await pool.query(
       `
-      SELECT user_id, date, entry_time, hrv, hr, sleep
+      SELECT user_id, date::text AS date, entry_time, original_timestamp, time_zone, hrv, hr, sleep
       FROM shortcut_readings
       WHERE user_id = $1
-      ORDER BY date DESC, entry_time DESC
+      ORDER BY date DESC, entry_time DESC NULLS LAST, id DESC
       LIMIT 20
       `,
       [req.user.id]
@@ -899,8 +807,8 @@ app.get('/shortcut-history', isAuthenticated, async (req, res) => {
 
     return res.json(result.rows);
   } catch (err) {
-    console.error('Shortcut history fetch error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('Shortcut history fetch error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
@@ -927,8 +835,8 @@ app.get('/api/data', isAuthenticated, async (req, res) => {
 
     return res.json(result.rows);
   } catch (err) {
-    console.error('User data fetch error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('User data fetch error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
@@ -938,11 +846,12 @@ app.get('/api/data/snapshot', isAuthenticated, async (req, res) => {
     const snapshot = await getLatestUserDataSnapshot(userId);
     return res.json(snapshot);
   } catch (err) {
-    console.error('User snapshot fetch error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('User snapshot fetch error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
+const reservedKey = key => ['shortcut_token','giorno_shortcut_token','__proto__','constructor','prototype'].includes(key);
 app.post('/api/data', isAuthenticated, async (req, res) => {
   try {
     const userId = req.user.id;
@@ -952,6 +861,7 @@ app.post('/api/data', isAuthenticated, async (req, res) => {
       return res.status(400).json({ message: 'Body must be an object' });
     }
 
+    if (Object.keys(updates).some(reservedKey)) return res.sendStatus(400);
     for (const [key, value] of Object.entries(updates)) {
       await pool.query(
         `
@@ -964,8 +874,8 @@ app.post('/api/data', isAuthenticated, async (req, res) => {
 
     return res.json({ ok: true });
   } catch (err) {
-    console.error('User data insert error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('User data insert error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
@@ -975,15 +885,15 @@ app.post('/api/data/:key', isAuthenticated, async (req, res) => {
     const key = req.params.key;
     const value = req.body?.value;
 
-    if (!key) {
+    if (!key || reservedKey(key)) {
       return res.status(400).json({ message: 'Missing key' });
     }
 
     await saveUserDataValue(userId, key, value);
     return res.json({ ok: true });
   } catch (err) {
-    console.error('Single user data insert error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('Single user data insert error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
@@ -991,13 +901,12 @@ app.delete('/api/account', isAuthenticated, async (req, res) => {
   try {
     const userId = req.user.id;
 
-    await pool.query('DELETE FROM shortcut_readings WHERE user_id = $1', [userId]);
-    await pool.query('DELETE FROM user_data WHERE user_id = $1', [userId]);
-    await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+    await pool.query(`WITH removed AS (DELETE FROM users WHERE id=$1 RETURNING id)
+      DELETE FROM sessions WHERE sess::jsonb #>> '{passport,user,id}' IN (SELECT id FROM removed)`, [userId]);
 
     req.logout?.((err) => {
       if (err) {
-        console.error('Account delete logout error:', err);
+        console.error('Account delete logout error:');
         return res.status(500).json({ message: 'Account deleted, but sign-out failed' });
       }
 
@@ -1006,8 +915,8 @@ app.delete('/api/account', isAuthenticated, async (req, res) => {
       });
     });
   } catch (err) {
-    console.error('Delete account error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('Delete account error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
@@ -1017,10 +926,10 @@ app.get('/history', isAuthenticated, async (req, res) => {
 
     const readingsResult = await pool.query(
       `
-      SELECT *
+      SELECT user_id,id,date::text AS date,entry_time,original_timestamp,time_zone,hr,hrv,sleep
       FROM shortcut_readings
       WHERE user_id = $1
-      ORDER BY date DESC, entry_time DESC
+      ORDER BY date DESC, entry_time DESC NULLS LAST, id DESC
       `,
       [userId]
     );
@@ -1040,58 +949,19 @@ app.get('/history', isAuthenticated, async (req, res) => {
       logs: logsResult.rows
     });
   } catch (err) {
-    console.error('History fetch error:', err);
-    return res.status(500).json({ message: 'Server error', detail: err.message });
+    console.error('History fetch error:');
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
 // Temporary maintenance route for clearing duplicate test accounts.
-app.get('/api/admin/cleanup-sync-test-accounts', async (req, res) => {
-  if (!hasValidMaintenanceKey(req)) {
-    return res.status(403).json({ message: 'Forbidden' });
-  }
-
-  const targetEmails = [
-    'nikkisixxchikk@aol.com',
-    'stephaniebarchiesi@gmail.com'
-  ];
-
-  try {
-    const usersResult = await pool.query(
-      `
-      SELECT id, email
-      FROM users
-      WHERE lower(email) = ANY($1)
-      `,
-      [targetEmails.map((email) => email.toLowerCase())]
-    );
-
-    const userIds = usersResult.rows.map((row) => row.id);
-
-    if (userIds.length > 0) {
-      await pool.query('DELETE FROM shortcut_readings WHERE user_id = ANY($1)', [userIds]);
-      await pool.query('DELETE FROM user_data WHERE user_id = ANY($1)', [userIds]);
-      await pool.query('DELETE FROM users WHERE id = ANY($1)', [userIds]);
-    }
-
-    return res.json({
-      ok: true,
-      deletedEmails: usersResult.rows.map((row) => row.email),
-      deletedCount: usersResult.rows.length
-    });
-  } catch (err) {
-    console.error('Cleanup sync test accounts error:', err);
-    return res.status(500).json({ message: 'Could not delete accounts', detail: err.message });
-  }
-});
-
 app.get('/', (req, res) => {
   const filePath = join(__dirname, 'giorno.html');
 
   try {
     let html = readFileSync(filePath, 'utf8');
   } catch (err) {
-    console.error('HTML read error:', err);
+    console.error('HTML read error:');
     return res.status(404).send('giorno.html not found');
   }
 
@@ -1101,26 +971,24 @@ app.get('/', (req, res) => {
 
       if (req.isAuthenticated && req.isAuthenticated()) {
         try {
-          const shortcutToken = await getLatestUserDataValue(req.user.id, 'shortcut_token');
           const userData = await getLatestUserDataSnapshot(req.user.id);
-          const user = buildUserPayload(req.user, {
-            shortcutToken: typeof shortcutToken === 'string' ? shortcutToken : null
-          });
-          const injection = `<script>window.__GIORNO_USER__ = ${JSON.stringify(user)};window.__GIORNO_DATA__ = ${JSON.stringify(userData)};</script>`;
+          const user = buildUserPayload(req.user);
+          const safeJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
+          const injection = `<script>window.__GIORNO_USER__ = ${safeJson(user)};window.__GIORNO_DATA__ = ${safeJson(userData)};</script>`;
           const headClose = html.indexOf('</head>');
 
           if (headClose !== -1) {
             html = html.slice(0, headClose) + injection + html.slice(headClose);
           }
         } catch (injectErr) {
-          console.error('Auth bootstrap injection error:', injectErr);
+          return res.status(503).send('Could not load account data. Please reload.');
         }
       }
 
       res.setHeader('Content-Type', 'text/html');
       return res.send(html);
     } catch (err) {
-      console.error('HTML read/inject error:', err);
+      console.error('HTML read/inject error:');
       return res.status(500).send('Could not load giorno.html');
     }
   };
@@ -1128,13 +996,19 @@ app.get('/', (req, res) => {
   return sendHtml();
 });
 
-initDb()
+app.use((err, req, res, next) => {
+  if (res.headersSent) return res.end();
+  res.sendStatus([400,413,415].includes(err.status) ? err.status : 500);
+});
+
+export {app, pool, initDb};
+if (process.argv[1] === fileURLToPath(import.meta.url)) initDb()
   .then(() => {
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
   })
   .catch((err) => {
-    console.error('DB init failed:', err);
+    console.error('DB init failed:');
     process.exit(1);
   });

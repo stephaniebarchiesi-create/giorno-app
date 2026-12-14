@@ -4550,12 +4550,13 @@
           <div class="ss-number">1</div>
           <div class="ss-content">
             <div class="ss-title">Generate your personal sync token</div>
-            <div class="ss-body">You'll paste this into each shortcut's URL. It tells Giorno which account to update.</div>
+            <div class="ss-body">Copy this private token now. It is shown once. Generating a new one stops all previous shortcuts until you update their JSON bodies. Never put it in a URL.</div>
             <div class="token-display">
               <span id="tokenValue" style="font-family:monospace;font-size:13px;word-break:break-all;">—</span>
               <button class="token-copy-btn" onclick="copyToken()" id="tokenCopyBtn" style="display:none;">Copy</button>
             </div>
-            <button class="add-btn" style="margin-top:10px;" onclick="generateShortcutToken()">Generate my token</button>
+            <button class="add-btn" style="margin-top:10px;" onclick="generateShortcutToken()">Generate or replace token</button>
+            <button class="token-copy-btn" onclick="revokeShortcutToken()">Revoke token</button>
           </div>
         </div>
 
@@ -4588,8 +4589,8 @@
               <div class="mini-step">4. In the action: tap the data type → change it to the type listed below → tap the sort order → choose <strong>Newest First</strong> → set Limit to <strong>1</strong></div>
               <div class="mini-step">5. Tap <strong>+</strong> → search <strong>Get Details of Health Samples</strong> → select it → make sure Detail is set to <strong>Value</strong></div>
               <div class="mini-step">6. Tap <strong>+</strong> → search <strong>URL</strong> → select URL → paste the full URL listed below</div>
-              <div class="mini-step">7. Tap at the very end of the URL you just pasted → tap the blue <strong>Details of Health Samples</strong> chip that appears above the keyboard to insert the value</div>
-              <div class="mini-step">8. Tap <strong>+</strong> → search <strong>Get Contents of URL</strong> → select it</div>
+              <div class="mini-step">7. Add <strong>Get Contents of URL</strong>. Choose POST and a JSON request body.</div>
+              <div class="mini-step">8. Add <strong>token</strong> as text and one number field (<strong>hr</strong>, <strong>hrv</strong> or <strong>sleep</strong>) using the health sample value.</div>
               <div class="mini-step">9. Tap <strong>Done</strong> ✓</div>
             </div>
 
@@ -4618,7 +4619,7 @@
             </div>
 
 
-            <div class="shortcut-note" style="margin-top:12px;">💡 Step 7 is the trickiest part — after pasting the URL, tap the end of the URL field, and the blue variable chip will appear above the keyboard. Tap it to insert the health value. Don't type a value manually.</div>
+            <div class="shortcut-note" style="margin-top:12px;">For historical readings, include <strong>timestamp</strong> with the sample’s date, time and offset (for example 2025-03-04T08:30:00-05:00). Send samples taken at different times separately.</div>
             <div class="shortcut-note" style="margin-top:12px;">
               Recommended JSON body if you use the one-shortcut version:
               <br><code style="font-family:monospace;">{ "token": "...", "hr": 68, "hrv": 42.5, "sleep": 7.8 }</code>
@@ -5992,23 +5993,31 @@ const DEFAULT_MEDS = [
 // ---- SERVER AUTH + DATA BOOTSTRAP ----
 let currentUser = window.__GIORNO_USER__ || null;
 let serverSyncEnabled = !!currentUser;
+const pageOwner = currentUser?.id;
+function storageKey(key) {
+  return pageOwner ? 'account:' + pageOwner + ':' + key : key;
+}
+function accountFetch(url, options = {}) {
+  if (!currentUser?.id) return Promise.reject(new Error('Sign in again'));
+  return fetch(url, {...options, headers:{...options.headers, 'X-Giorno-Account':currentUser.id}});
+}
 
 
 // If server injected user data, populate localStorage from it (server is authoritative)
 if (window.__GIORNO_DATA__) {
   for (const [key, value] of Object.entries(window.__GIORNO_DATA__)) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch(e) {}
+    try { localStorage.setItem(storageKey(key), JSON.stringify(value)); } catch(e) {}
   }
 }
 
 
 function loadData(key, def) {
-  try { const d = localStorage.getItem(key); return d ? JSON.parse(d) : def; } catch(e) { return def; }
+  try { const d = localStorage.getItem(storageKey(key)); return d ? JSON.parse(d) : def; } catch(e) { return def; }
 }
 function saveData(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch(e) {}
+  try { localStorage.setItem(storageKey(key), JSON.stringify(val)); } catch(e) {}
   if (serverSyncEnabled) {
-    fetch('/api/data/' + encodeURIComponent(key), {
+    accountFetch('/api/data/' + encodeURIComponent(key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ value: val })
@@ -6037,7 +6046,6 @@ const SYNC_KEYS = [
   'giorno_appt_notes',
   'giorno_weather_enabled',
   'giorno_today_weather',
-  'giorno_shortcut_token'
 ];
 
 const REQUIRED_SYNC_KEYS = new Set([
@@ -6058,7 +6066,7 @@ const REQUIRED_SYNC_KEYS = new Set([
 function buildLocalSyncPayload() {
   const payload = {};
   SYNC_KEYS.forEach(key => {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(storageKey(key));
     if (raw === null) return;
     try {
       payload[key] = JSON.parse(raw);
@@ -6155,7 +6163,7 @@ function snapshotsEqual(a, b) {
 }
 
 async function fetchServerSnapshot() {
-  const res = await fetch('/api/data/snapshot', { headers: { 'Accept': 'application/json' } });
+  const res = await accountFetch('/api/data/snapshot', { headers: { 'Accept': 'application/json' } });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     const detail = data.detail ? ` (${data.detail})` : '';
@@ -6167,7 +6175,7 @@ async function fetchServerSnapshot() {
 
 function applyServerSnapshotToLocal(snapshot) {
   Object.entries(snapshot || {}).forEach(([key, value]) => {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+    try { localStorage.setItem(storageKey(key), JSON.stringify(value)); } catch (e) {}
   });
 }
 
@@ -6175,7 +6183,7 @@ async function uploadLocalSnapshot(payload) {
   const failures = [];
 
   for (const [key, value] of Object.entries(payload || {})) {
-    const res = await fetch('/api/data/' + encodeURIComponent(key), {
+    const res = await accountFetch('/api/data/' + encodeURIComponent(key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ value })
@@ -6219,6 +6227,11 @@ async function completeAccountSyncAfterAuth(mode = 'signin') {
   setSyncStatus(`Finishing your ${actionLabel}…`);
 
   const localPayload = buildLocalSyncPayload();
+  if (!pageOwner && (!Object.keys(localPayload).length ||
+      !confirm('Merge the health data on this device into ' + currentUser.email + '? Only continue if it is yours. Cancel keeps it separate.'))) {
+    window.location.reload();
+    return;
+  }
   const localLogCount = countSnapshotLogs(localPayload);
   const serverSnapshot = await fetchServerSnapshot();
   const serverHasData = Object.keys(serverSnapshot).length > 0;
@@ -6236,7 +6249,6 @@ async function completeAccountSyncAfterAuth(mode = 'signin') {
     const mergedSnapshot = mergeSnapshots(localPayload, serverSnapshot);
     const mergedLogCount = countSnapshotLogs(mergedSnapshot);
     const changed = !snapshotsEqual(mergedSnapshot, serverSnapshot);
-    applyServerSnapshotToLocal(mergedSnapshot);
     if (changed) {
       await uploadLocalSnapshot(mergedSnapshot);
     }
@@ -7171,7 +7183,7 @@ function updateCompareWidget() {
 // ---- APPOINTMENT PREP NOTES ----
 function saveApptNotes() {
   const val = document.getElementById('apptPrepNotes')?.value || '';
-  localStorage.setItem('giorno_appt_notes', val);
+  saveData('giorno_appt_notes', val);
   const saved = document.getElementById('apptNotesSaved');
   if (saved) {
     saved.style.display = 'block';
@@ -7183,7 +7195,7 @@ function saveApptNotes() {
 
 function loadApptNotes() {
   const el = document.getElementById('apptPrepNotes');
-  if (el) el.value = localStorage.getItem('giorno_appt_notes') || '';
+  if (el) el.value = loadData('giorno_appt_notes', localStorage.getItem(storageKey('giorno_appt_notes')) || '');
 }
 
 
@@ -8799,7 +8811,7 @@ function initSync() {
 function applySignedInUser(user, statusMessage = 'Synced to your account') {
   if (!user) return;
   currentUser = user;
-  serverSyncEnabled = true;
+  serverSyncEnabled = !!pageOwner;
   syncUser = null;
   localStorage.removeItem('giorno_sync_user');
   initAccountBanner();
@@ -8896,7 +8908,7 @@ async function manualSync() {
     const serverSnapshot = await fetchServerSnapshot();
     const mergedSnapshot = mergeSnapshots(localPayload, serverSnapshot);
     const uploadResult = await uploadLocalSnapshot(mergedSnapshot);
-    applyServerSnapshotToLocal(mergedSnapshot);
+    if (pageOwner) applyServerSnapshotToLocal(mergedSnapshot);
     setSyncDot('synced');
     if (statusEl) statusEl.textContent = formatSyncSuccessMessage(mergedSnapshot, uploadResult);
     const timeEl = document.getElementById('lastSyncTime');
@@ -8926,7 +8938,7 @@ async function deleteAccount() {
   if (!confirm('This will permanently delete your account and all synced data from the server. Your data on this device stays until you clear it. This cannot be undone. Are you sure?')) return;
   if (!serverSyncEnabled) { showToast('No account to delete — you are not signed in'); return; }
   try {
-    const res = await fetch('/api/account', { method: 'DELETE' });
+    const res = await accountFetch('/api/account', { method: 'DELETE' });
     if (res.ok) {
       showToast('Account and all server data deleted');
       setTimeout(() => window.location.href = '/', 1500);
@@ -8981,57 +8993,55 @@ function setSyncDot(state) {
 
 
 // ---- SHORTCUT DATA FETCH ----
-// Fetches today's Apple Watch data from the server and pre-fills vitals
+function applyShortcutReading(data) {
+  const date = data.date;
+  let reading = wearableReadings.find(r => r.date === date);
+  if (!reading) {
+    reading = {date, source:'Apple Shortcut'};
+    wearableReadings.push(reading);
+  }
+  let changed = false;
+  for (const key of ['hr','hrv','sleep']) {
+    if (data[key] != null && reading[key] !== data[key]) {
+      reading[key] = data[key];
+      changed = true;
+    }
+  }
+  if (changed) saveData('giorno_wearable', wearableReadings);
+  renderWearableHistory();
+  if (date !== todayKey()) return;
+
+  let log = logs.find(l => l.date === date);
+  if (!log) {
+    log = {date, symptoms:{}, meds:{}};
+    logs.push(log);
+  }
+  let updated = false;
+  for (const [key, field] of [['hr','restingHR'],['hrv','hrv'],['sleep','sleepHours']]) {
+    if (data[key] == null) continue;
+    if (log[field] == null || log[field] === '') {
+      log[field] = data[key];
+      updated = true;
+    }
+    todayLog[field] ??= log[field];
+  }
+  if (updated) saveData('giorno_logs', logs);
+  updateWearableDisplay();
+  const slider = document.getElementById('sleepHoursSlider');
+  if (data.sleep != null && slider && !parseFloat(slider.value)) {
+    slider.value = todayLog.sleepHours;
+    onSleepHours(todayLog.sleepHours);
+  }
+}
+
 async function fetchShortcutData() {
   try {
-    const res = await fetch('/shortcut-data');
+    const res = await accountFetch('/shortcut-data');
     if (!res.ok) return;
     const data = await res.json();
-    if (!data.hrv && !data.hr && !data.sleep) return;
-
-
-    // Save into wearable readings so it appears in the wearables section
-    const today = todayKey();
-    const reading = {
-      date: today,
-      hrv: data.hrv || null,
-      hr: data.hr || null,
-      sleep: data.sleep || null,
-      source: 'Apple Shortcut'
-    };
-    const idx = wearableReadings.findIndex(r => r.date === today);
-    if (idx >= 0) wearableReadings[idx] = { ...wearableReadings[idx], ...reading };
-    else wearableReadings.push(reading);
-    saveData('giorno_wearable', wearableReadings);
-
-
-    // Update todayLog with synced vitals
-    if (data.hr) todayLog.restingHR = data.hr;
-    if (data.hrv) todayLog.hrv = data.hrv;
-    updateWearableDisplay();
-    if (data.sleep) {
-      const sleepEl = document.getElementById('sleepHoursSlider');
-      if (sleepEl && !parseFloat(sleepEl.value)) {
-        sleepEl.value = data.sleep;
-        onSleepHours(data.sleep);
-      }
-      if (!todayLog.sleepHours) todayLog.sleepHours = data.sleep;
-    }
-
-
-    // Persist the imported vitals directly into today's log entry
-    // Only write shortcut values if the user hasn't already set them manually
-    const logIdx = logs.findIndex(l => l.date === today);
-    if (logIdx >= 0) {
-      if (data.hr && !logs[logIdx].restingHR) logs[logIdx].restingHR = data.hr;
-      if (data.hrv && !logs[logIdx].hrv) logs[logIdx].hrv = data.hrv;
-      if (data.sleep && !logs[logIdx].sleepHours) logs[logIdx].sleepHours = data.sleep;
-    } else {
-      logs.push({ date: today, symptoms: {}, meds: {}, restingHR: data.hr || null, hrv: data.hrv || null, sleepHours: data.sleep || null });
-    }
-    saveData('giorno_logs', logs);
-
-
+    if (!data.date) return;
+    applyShortcutReading(data);
+    if (data.date !== todayKey()) return;
     showToast(`⌚ Watch data saved — HR: ${data.hr || '—'} bpm · HRV: ${data.hrv || '—'} ms · Sleep: ${fmtSleep(data.sleep) || '—'}`);
   } catch {
     // Server not available — silently fail, manual entry still works
@@ -9872,43 +9882,22 @@ function initOAuthConnections() {
 }
 
 
-function generateSyncToken() {
-  const existing = loadData('giorno_shortcut_token', null);
-  if (existing) {
-    document.getElementById('tokenValue').textContent = existing;
-    document.getElementById('tokenCopyBtn').style.display = 'inline-block';
-    updateShortcutUrls();
-    showToast('Token already exists — copy it above');
-    return;
-  }
-  const token = 'giorno_' + Array.from(crypto.getRandomValues(new Uint8Array(16)))
-    .map(b => b.toString(16).padStart(2,'0')).join('');
-  saveData('giorno_shortcut_token', token);
-  document.getElementById('tokenValue').textContent = token;
-  document.getElementById('tokenCopyBtn').style.display = 'inline-block';
-  updateShortcutUrls();
-  showToast('Token generated');
-}
-
-
 function updateShortcutUrls() {
-  const token = document.getElementById('tokenValue')?.textContent;
-  if (!token || token === '—') return;
-  const base = window.location.origin + '/shortcut?token=' + token;
+
   const jsonEndpoint = window.location.origin + '/shortcut';
   const hrEl = document.getElementById('scUrlHr');
   const hrvEl = document.getElementById('scUrlHrv');
   const sleepEl = document.getElementById('scUrlSleep');
   const jsonEl = document.getElementById('scJsonEndpoint');
-  if (hrEl) hrEl.textContent = base + '&hr=';
-  if (hrvEl) hrvEl.textContent = base + '&hrv=';
-  if (sleepEl) sleepEl.textContent = base + '&sleep=';
+  if (hrEl) hrEl.textContent = jsonEndpoint;
+  if (hrvEl) hrvEl.textContent = jsonEndpoint;
+  if (sleepEl) sleepEl.textContent = jsonEndpoint;
   if (jsonEl) jsonEl.textContent = jsonEndpoint;
 }
 
 
 function copyToken() {
-  const token = loadData('giorno_shortcut_token', null);
+  const token = document.getElementById('tokenValue').textContent;
   if (!token) return;
   navigator.clipboard.writeText(token).then(() => showToast('Token copied to clipboard'));
 }
@@ -9918,7 +9907,7 @@ async function renderShortcutHistory() {
   const container = document.getElementById('shortcutSyncHistory');
   if (!container) return;
   try {
-    const res = await fetch('/shortcut-history');
+    const res = await accountFetch('/shortcut-history');
     const entries = await res.json();
     if (!entries.length) {
       container.innerHTML = '<div style="color:var(--text3);">No syncs yet — run your shortcut to see entries here.</div>';
@@ -9949,45 +9938,16 @@ async function checkForShortcutData() {
   result.style.color = 'var(--text3)';
   result.textContent = 'Checking…';
   try {
-    const res = await fetch('/shortcut-data');
+    const res = await accountFetch('/shortcut-data');
     if (!res.ok) throw new Error('Server error');
     const data = await res.json();
-    if (data.hrv || data.hr || data.sleep) {
-      // Save into wearable readings
-      const today = todayKey();
-      const reading = {
-        date: today,
-        hrv: data.hrv || null,
-        hr: data.hr || null,
-        sleep: data.sleep || null,
-        source: 'Apple Shortcut'
-      };
-      const idx = wearableReadings.findIndex(r => r.date === today);
-      if (idx >= 0) wearableReadings[idx] = { ...wearableReadings[idx], ...reading };
-      else wearableReadings.push(reading);
-      saveData('giorno_wearable', wearableReadings);
-      renderWearableHistory();
-
-
-      // Auto-save vitals into today's daily log
-      // Only write shortcut values if the user hasn't already set them manually
-      const logIdx = logs.findIndex(l => l.date === today);
-      if (logIdx >= 0) {
-        if (data.hr && !logs[logIdx].restingHR) logs[logIdx].restingHR = data.hr;
-        if (data.hrv && !logs[logIdx].hrv) logs[logIdx].hrv = data.hrv;
-        if (data.sleep && !logs[logIdx].sleepHours) logs[logIdx].sleepHours = data.sleep;
-      } else {
-        logs.push({ date: today, symptoms: {}, meds: {}, restingHR: data.hr || null, hrv: data.hrv || null, sleepHours: data.sleep || null });
+    if (data.hrv != null || data.hr != null || data.sleep != null) {
+      applyShortcutReading(data);
+      if (data.date !== todayKey()) {
+        result.textContent = 'Latest sync saved for ' + data.date;
+        renderShortcutHistory();
+        return;
       }
-      saveData('giorno_logs', logs);
-
-
-      if (data.hr) todayLog.restingHR = data.hr;
-      if (data.hrv) todayLog.hrv = data.hrv;
-      updateWearableDisplay();
-      if (data.sleep) { const el = document.getElementById('sleepHoursSlider'); if (el && !parseFloat(el.value)) { el.value = data.sleep; onSleepHours(data.sleep); } }
-
-
       result.style.color = 'var(--accent3)';
       result.textContent = `✓ Data received — HRV: ${data.hrv || '—'}ms · HR: ${data.hr || '—'}bpm · Sleep: ${fmtSleep(data.sleep) || '—'}`;
       document.getElementById('appleAutoSyncStatus').style.display = 'block';
@@ -10760,14 +10720,8 @@ function showPrivacyPolicy() {
 
 // ---- SHORTCUT TOKEN INIT (restored) ----
 function initShortcutToken() {
-  const token = currentUser?.shortcutToken || loadData('giorno_shortcut_token', null);
-  const el = document.getElementById('tokenValue');
-  const btn = document.getElementById('tokenCopyBtn');
-  if (token && el) {
-    el.textContent = token;
-    if (btn) btn.style.display = 'inline-block';
-    updateShortcutUrls();
-  }
+  updateShortcutUrls();
+  try { localStorage.removeItem('giorno_shortcut_token'); } catch {}
   const lastSync = loadData('giorno_last_shortcut_sync', null);
   if (lastSync) {
     const lastSyncDate = lastSync.split('T')[0];
@@ -10781,13 +10735,26 @@ function initShortcutToken() {
 }
 
 
+async function revokeShortcutToken() {
+  if (!confirm('Stop all shortcuts using your current token?')) return;
+  try {
+    const res = await accountFetch('/api/shortcut-token', {method:'DELETE'});
+    if (!res.ok) throw new Error();
+    document.getElementById('tokenValue').textContent = '—';
+    document.getElementById('tokenCopyBtn').style.display = 'none';
+    showToast('Token revoked');
+  } catch { showToast('Could not revoke token'); }
+}
+
 async function generateShortcutToken() {
   if (!serverSyncEnabled) { showToast('Sign in to generate a personal shortcut token'); return; }
   try {
-    const res = await fetch('/api/shortcut-token', { method: 'POST' });
+    if (!confirm('Replace any previous token? You will need to update your shortcuts.')) return;
+    const res = await accountFetch('/api/shortcut-token', { method: 'POST' });
     const data = await res.json();
+    if (!res.ok || !data.token) throw new Error();
     if (data.token) {
-      currentUser.shortcutToken = data.token;
+
       const el = document.getElementById('tokenValue');
       const btn = document.getElementById('tokenCopyBtn');
       if (el) { el.textContent = data.token; }
