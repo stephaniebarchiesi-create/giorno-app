@@ -20,3 +20,18 @@ Giorno should be useful even when someone has no energy to log. A person who ope
 Ask whether it makes Giorno more useful with less work on a difficult day. Test it without manual entries, with incomplete readings, and after weeks away. A proposal that adds recurring obligations or displaces these priorities should be redesigned or deferred.
 
 See the [analysis roadmap and acceptance criteria](HEALTH-ANALYSIS-ROADMAP.md), [native prototype](ios/README.md) and [build and device validation](ios/Validation/README.md). The current prototype supports today's readings and optional check-ins. Historical HealthKit catch-up, automatic longitudinal insights and population comparisons are release goals. The existing web app remains separate.
+
+## Phase 2.1 • Actual simulator captures
+
+[![Today, Quick log and History on an iPhone Air simulator](screenshots/Giorno.jpg)](screenshots/Giorno.jpg)
+
+[Today](screenshots/Today.jpg) · [Quick log](screenshots/Editor.jpg) · [History](screenshots/History.jpg)
+
+These are iPhone Air simulator screens with synthetic manual entries and no HealthKit samples. The two unsigned Debug builds used Xcode 26.6 and passed all 13 Swift tests on GitHub-hosted macOS 26. The application source was identical across runs.
+
+- [Intel run at d83f79b](https://github.com/stephaniebarchiesi-create/giorno-app/actions/runs/49348801265) provided Today. The History capture on this run showed a launch placeholder.
+- [Apple silicon run at a813e45](https://github.com/stephaniebarchiesi-create/giorno-app/actions/runs/49348114352) provided Quick log and History. A simulator notification obscured Today in that run.
+
+Both disposable simulators logged a system data migration failure during boot before the application was installed. Both subsequently installed and launched the prototype. Capture timing is approximate. Inspect images before treating them as visual evidence. GitHub also warned about the checkout action's deprecated Node runtime. No Giorno data migration took place. The simulator results do not establish physical device protection or HealthKit permission behavior.
+
+[Personal installation and device checks](ios/Validation/README.md) · [Download prototype branch](https://github.com/stephaniebarchiesi-create/giorno-app/archive/refs/heads/phase2/native-prototype.zip)
