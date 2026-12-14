@@ -3,7 +3,7 @@ set -euo pipefail
 app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/Giorno.app"
 test -x "$app/Giorno"
 plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" App/Giorno.entitlements
-test "$(plutil -extract com.apple.developer.healthkit raw App/Giorno.entitlements 2>/dev/null || /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' App/Giorno.entitlements)" = true
+test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' App/Giorno.entitlements)" = true
 plutil -extract NSHealthShareUsageDescription raw "$app/Info.plist"
 xcrun simctl list devices available -j > "$RUNNER_TEMP/phones.json"
 device=$(python3 - "$RUNNER_TEMP/phones.json" <<'PY'

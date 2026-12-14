@@ -64,6 +64,9 @@ final class Health: ObservableObject {
   // A bounded replacement snapshot handles removals and repeated deliveries.
   // Keep Apple Health data in memory only. No raw sample is serialized.
   func refresh() {
+    #if DEBUG && targetEnvironment(simulator)
+      if PreviewRoute.screen != nil { return }
+    #endif
     revision += 1
     let generation = revision
     intervals = []
