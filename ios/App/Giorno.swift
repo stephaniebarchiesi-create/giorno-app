@@ -47,6 +47,12 @@ struct GiornoApp: App {
       .tint(.lavender).preferredColorScheme(.light)
       .privacySensitive()
       .onAppear {
+        #if DEBUG && targetEnvironment(simulator)
+          if PreviewRoute.screen != nil {
+            diary.loadSample()
+            return
+          }
+        #endif
         diary.load()
         health.start()
       }
@@ -111,6 +117,12 @@ struct Dashboard: View {
       }.tabItem { Label("History", systemImage: "calendar") }.tag(1)
       SettingsPage().tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
     }
+    #if DEBUG && targetEnvironment(simulator)
+    .onAppear {
+      if PreviewRoute.screen == "History" { tab = 1 }
+      if PreviewRoute.screen == "Editor" { editing = CheckIn(energy: 2, fatigue: 3) }
+    }
+    #endif
     .sheet(item: $editing) { item in
       Editor(item: item).privacySensitive()
         .overlay { if phase != .active { Color.paper.ignoresSafeArea() } }
@@ -210,5 +222,11 @@ struct HealthCard: View {
   #Preview("Synthetic Today") {
     Dashboard().environmentObject(Diary.sample()).environmentObject(Health())
       .tint(.lavender).preferredColorScheme(.light)
+  }
+#endif
+
+#if DEBUG && targetEnvironment(simulator)
+  enum PreviewRoute {
+    static var screen: String? { UserDefaults.standard.string(forKey: "GiornoPreview") }
   }
 #endif

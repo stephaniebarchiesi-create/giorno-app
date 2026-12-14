@@ -48,6 +48,11 @@ final class Diary: ObservableObject {
   @Published private(set) var journal = Journal()
   @Published private(set) var ready = false
   #if DEBUG
+    func loadSample() {
+      journal = Diary.sample().journal
+      ready = true
+    }
+
     static func sample() -> Diary {
       let diary = Diary()
       for (index, value) in [2, 3, 4, 2, 3, 4, 3, 3].enumerated() {
@@ -80,6 +85,9 @@ final class Diary: ObservableObject {
 
   func commit(_ next: Journal) throws {
     guard ready && UIApplication.shared.isProtectedDataAvailable else { throw JournalError.invalid }
+    #if DEBUG && targetEnvironment(simulator)
+      if PreviewRoute.screen != nil { journal = next; return }
+    #endif
     try LocalFiles.write(next.encoded(), to: LocalFiles.journalURL())
     journal = next
   }
