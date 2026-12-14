@@ -1,0 +1,221 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+		000000000000000000000064 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "Core/Backup.swift";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000C8 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000064;
+		};
+		000000000000000000000065 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "Core/Journal.swift";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000C9 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000065;
+		};
+		000000000000000000000066 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "App/Editor.swift";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000CA = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000066;
+		};
+		000000000000000000000067 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "App/Giorno.swift";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000CB = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000067;
+		};
+		000000000000000000000068 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "App/Health.swift";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000CC = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000068;
+		};
+		000000000000000000000069 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "App/Settings.swift";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000CD = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000069;
+		};
+		00000000000000000000006A = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "App/Storage.swift";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000CE = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000006A;
+		};
+		00000000000000000000006B = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xml;
+			path = "App/PrivacyInfo.xcprivacy";
+			sourceTree = "<group>";
+		};
+		0000000000000000000000CF = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000006B;
+		};
+		00000000000000000000006C = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = "App/Giorno.entitlements";
+			sourceTree = "<group>";
+		};
+		00000000000000000000006D = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		000000000000000000000001 = {
+			isa = PBXProject;
+			buildConfigurationList = 00000000000000000000000A;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = 000000000000000000000002;
+			productRefGroup = 000000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (000000000000000000000005, );
+		};
+		000000000000000000000002 = {
+			isa = PBXGroup;
+			children = (000000000000000000000064, 000000000000000000000065, 000000000000000000000066, 000000000000000000000067, 000000000000000000000068, 000000000000000000000069, 00000000000000000000006A, 00000000000000000000006B, 00000000000000000000006C, 00000000000000000000006D, 000000000000000000000003, );
+			sourceTree = "<group>";
+		};
+		000000000000000000000003 = {
+			isa = PBXGroup;
+			children = (000000000000000000000004, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		000000000000000000000004 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			path = Giorno.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000005 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000000B;
+			buildPhases = (000000000000000000000006, 000000000000000000000007, 000000000000000000000008, );
+			buildRules = ();
+			dependencies = ();
+			name = Giorno;
+			productName = Giorno;
+			productReference = 000000000000000000000004;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000006 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (0000000000000000000000C8, 0000000000000000000000C9, 0000000000000000000000CA, 0000000000000000000000CB, 0000000000000000000000CC, 0000000000000000000000CD, 0000000000000000000000CE, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000007 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000008 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (0000000000000000000000CF, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000000A = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000014, 000000000000000000000015, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000014 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { SDKROOT = iphoneos;
+			IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			CLANG_ENABLE_MODULES = YES;
+			SWIFT_VERSION = 5.0;
+			SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+			ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		000000000000000000000015 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { SDKROOT = iphoneos;
+			IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			CLANG_ENABLE_MODULES = YES;
+			SWIFT_VERSION = 5.0;
+			SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		00000000000000000000000B = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000016, 000000000000000000000017, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000016 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { CODE_SIGN_ENTITLEMENTS = App/Giorno.entitlements;
+			CODE_SIGN_STYLE = Automatic;
+			INFOPLIST_FILE = Info.plist;
+			PRODUCT_BUNDLE_IDENTIFIER = app.giorno.prototype;
+			PRODUCT_NAME = Giorno;
+			TARGETED_DEVICE_FAMILY = 1;
+			SUPPORTS_MACCATALYST = NO;
+			SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+			ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		000000000000000000000017 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { CODE_SIGN_ENTITLEMENTS = App/Giorno.entitlements;
+			CODE_SIGN_STYLE = Automatic;
+			INFOPLIST_FILE = Info.plist;
+			PRODUCT_BUNDLE_IDENTIFIER = app.giorno.prototype;
+			PRODUCT_NAME = Giorno;
+			TARGETED_DEVICE_FAMILY = 1;
+			SUPPORTS_MACCATALYST = NO;
+			SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+ };
+ rootObject = 000000000000000000000001;
+}
